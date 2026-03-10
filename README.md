@@ -2,9 +2,10 @@
 
 Welcome to the team repository for **Ion Hack 2026**!
 
-**Dates**: March 11–13, 2026
-**Location**: Rotunda (Building 16.4/Room 301), Jülich Supercomputing Centre
-**Deadline**: Friday, March 13 — 09:00
+
+- **Dates**: March 11–13, 2026
+- **Location**: Rotunda (Building 16.4/Room 301), Jülich Supercomputing Centre
+- **Deadline**: Friday, March 13 — 09:00
 
 ---
 
