@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "gatekeepers VQE"
+name = "gatekeepers_VQE"
 version = "0.0.1"
 description = ""
 readme = "README.md"
