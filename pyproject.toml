@@ -14,7 +14,13 @@ authors = [
     { name = "Elisa Stabilini", email = "e.stabilini@fz-juelich.de" },
     { name = "Sahil Ugale", email = "s.ugale@fz-juelich.de" }
 ]
-dependencies = []
+dependencies = [
+    "matplotlib",
+    "numpy",
+    "qiskit",
+    "qiskit-aer",
+    "scipy",
+]
 
 [project.optional-dependencies]
 dev = [
