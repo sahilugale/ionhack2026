@@ -112,6 +112,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+qiskit-clean/
 
 # Spyder project settings
 .spyderproject
