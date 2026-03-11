@@ -28,10 +28,36 @@ Please fill in the following fields before the deadline to make Judges' lives ea
 ---
 
 ## 🎯 Chosen Challenge
-<!-- Please update this section to reflect your chosen challenge (e.g., Task 1: VQE, Task 2: Real-World Optimization, Task 3: QML, or Task 4: Counterdiabatics) -->
-**Task [X] — [Challenge Name]**
+**Task [1] — [VQE]**
 
-[Brief description of the problem addressed and methodology]
+Does ion-trap-native ansatz combined with simple error mitigation improve VQE accuracy at fixed circuit budget?
+
+
+## Project installation
+This project uses [**uv**](https://docs.astral.sh/uv/) for environment and dependency management.  
+
+On Linux or macOS:
+```sh
+uv venv
+source .venv/bin/activate
+```
+On Windows: 
+```sh
+uv venv
+.venv\Scripts\activate
+```
+
+### Default installation
+Move into the project directory and run 
+```sh
+uv pip install .
+```
+
+### Developer installation
+Install the project in editable mode:
+```sh
+uv pip install -e ".[dev]"
+
 
 ## 📂 Repository File Overview
 Here is a list of important files in this repository and their purpose:
