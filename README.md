@@ -47,17 +47,17 @@ uv venv
 .venv\Scripts\activate
 ```
 
-### Default installation
+**Default installation**
 Move into the project directory and run 
 ```sh
 uv pip install .
 ```
 
-### Developer installation
+**Developer installation**
 Install the project in editable mode:
 ```sh
 uv pip install -e ".[dev]"
-
+```
 
 ## 📂 Repository File Overview
 Here is a list of important files in this repository and their purpose:
