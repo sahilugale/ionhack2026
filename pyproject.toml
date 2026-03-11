@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gatekeepers VQE"
+version = "0.0.1"
+description = ""
+readme = "README.md"
+requires-python = ">=3.13"
+authors = [
+    { name = "Bora Baran", email = "b.barn@fz-juelich.de" },
+    { name = "Cristina Cicali", email = "c.cicali@fz-juelich.de" },
+    { name = "Elisa Stabilini", email = "e.stabilini@fz-juelich.de" },
+    { name = "Sahil Ugale", email = "s.ugale@fz-juelich.de" }
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pre-commit>=4.3.0",
+    "ruff>=0.12.12",
+]
+
