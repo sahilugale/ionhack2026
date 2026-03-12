@@ -8,6 +8,7 @@ dependencies = [
     "qiskit",
     "qiskit-aer",
     "qiskit-nature-pyscf>=0.4.0",
+    "scienceplots>=2.2.1",
     "scipy",
 ]
 
