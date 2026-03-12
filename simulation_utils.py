@@ -34,16 +34,6 @@ optimizers = [
     "NFT",
 ]
 
-optimizers_list = [
-    "COBYLA",
-    "BFGS",
-    "Nelder-Mead",
-    "SLSQP",
-    "Powell",
-    "TNC",
-    "NFT",
-]
-
 ansatzType = Literal["ry_cnot", "uccsd", "ucc", "heuristic", "hardware_efficient"]
 
 start_color = "#2596be"
@@ -53,9 +43,9 @@ cmap = mcolors.LinearSegmentedColormap.from_list(
     "optimizer_palette", [start_color, end_color]
 )
 
-colors = [mcolors.to_hex(cmap(i)) for i in np.linspace(0, 1, len(optimizers_list))]
+colors = [mcolors.to_hex(cmap(i)) for i in np.linspace(0, 1, len(optimizers))]
 
-OPTIMIZER_COLORS = dict(zip(optimizers_list, colors))
+OPTIMIZER_COLORS = dict(zip(optimizers, colors))
 
 hydrogen_config = {
     "name": "H2",
@@ -236,7 +226,7 @@ def build_h2_hamiltonian_jw(
     nuclear_repulsion : float
     e_ground_elec : float
     """
-    hamiltonian_jw, nuclear_repulsion, e_ground_elec, _, _ = (
+    hamiltonian_jw, nuclear_repulsion, e_ground_elec, _, _, _ = (
         build_molecule_hamiltonian_jw(
             atom=f"H 0 0 0; H 0 0 {bond_length}",
             basis=basis,
@@ -362,6 +352,7 @@ def build_estimator(
 def run_vqe(
     molecule_config: dict,
     method: optimizers_literal,
+    nuclear_repulsion: float,
     hardware_name: hardwareName,
     ansatz_type: ansatzType,
     layers: int = 2,
@@ -406,7 +397,7 @@ def run_vqe(
     elif ansatz_type == "heuristic":
         logical_ansatz = build_heuristic_ansatz(num_qubits, layers=layers)
     elif ansatz_type == "hardware_efficient":
-        logical_ansatz = hardware_efficient_ansatz(num_qubits, reps=layers)
+        logical_ansatz = hardware_efficient_ansatz(num_qubits)
     else:
         raise ValueError(f"Unknown ansatz_type: {ansatz_type}")
 
@@ -437,7 +428,7 @@ def run_vqe(
         pub = (transpiled_ansatz, hamiltonian, [params])
         result = estimator.run([pub]).result()
         energy = float(result[0].data.evs[0])
-        total_energy = energy  # + classical_shift
+        total_energy = energy + nuclear_repulsion
         estimator_log.append(total_energy)
         return energy
 
@@ -563,6 +554,74 @@ def transpile_for_ions(
         optimization_level=optimization_level,
     )
     return transpiled, coupling_map
+
+
+def build_superconducting_circuit(
+    ansatz_type: ansatzType,
+    num_qubits: int,
+    layers: int = 2,
+    num_spatial_orbitals: int | None = None,
+    num_particles: tuple[int, int] | None = None,
+    optimization_level: int = 3,
+) -> QuantumCircuit:
+    """Build and transpile an ansatz circuit for superconducting hardware.
+
+    Creates the specified ansatz, then transpiles it to the native
+    superconducting gate set (``rz``, ``sx``, ``x``, ``cx``) with a
+    linear-nearest-neighbour coupling map.
+
+    Parameters
+    ----------
+    ansatz_type : ansatzType
+        One of ``"ry_cnot"``, ``"uccsd"``, ``"ucc"``, ``"heuristic"``,
+        ``"hardware_efficient"``.
+    num_qubits : int
+        Number of qubits (ignored for UCC-based ansatze, where the qubit
+        count is determined by *num_spatial_orbitals* / *num_particles*).
+    layers : int
+        Number of repetition layers (used by ``ry_cnot`` and
+        ``hardware_efficient``).
+    num_spatial_orbitals : int | None
+        Required for ``"uccsd"`` and ``"ucc"`` ansatze.
+    num_particles : tuple[int, int] | None
+        ``(n_alpha, n_beta)`` electron counts; required for UCC ansatze.
+    optimization_level : int
+        Qiskit transpiler optimisation level (0–3, default 3).
+
+    Returns
+    -------
+    QuantumCircuit
+        Transpiled circuit targeting superconducting hardware (CX, linear NN).
+    """
+    hw_cfg = hardware_configs["superconducting"]
+
+    if ansatz_type in ("ry_cnot", "heuristic"):
+        logical_ansatz = build_ry_cnot_ansatz(num_qubits, layers=layers)
+    elif ansatz_type == "uccsd":
+        if num_spatial_orbitals is None or num_particles is None:
+            raise ValueError(
+                "num_spatial_orbitals and num_particles are required for uccsd"
+            )
+        logical_ansatz = build_uccsd_ansatz(num_spatial_orbitals, num_particles)
+    elif ansatz_type == "ucc":
+        if num_spatial_orbitals is None or num_particles is None:
+            raise ValueError(
+                "num_spatial_orbitals and num_particles are required for ucc"
+            )
+        logical_ansatz = build_ucc_ansatz(num_spatial_orbitals, num_particles)
+    elif ansatz_type == "hardware_efficient":
+        logical_ansatz = hardware_efficient_ansatz(num_qubits, reps=layers)
+    else:
+        raise ValueError(f"Unknown ansatz_type: {ansatz_type}")
+
+    coupling_map = get_coupling_map(logical_ansatz.num_qubits, hw_cfg["coupling_type"])
+    return transpile(
+        logical_ansatz,
+        basis_gates=hw_cfg["basis_gates"],
+        coupling_map=coupling_map,
+        optimization_level=optimization_level,
+        seed_transpiler=123,
+    )
 
 
 def build_uccsd_ansatz(
@@ -751,3 +810,137 @@ def build_ion_trap_noise_model(
     nm.add_all_qubit_quantum_error(depolarizing_error(p_single, 1), ["rx", "ry", "rz"])
     nm.add_all_qubit_quantum_error(depolarizing_error(p_double, 2), ["rxx"])
     return nm
+
+
+def build_hea_ti_ansatz(
+    n_qubits=4,
+    reps=2,
+    entangler="rxx",
+    fixed_entangler=False,
+    all_to_all=True,
+    fixed_angle=np.pi / 2,
+):
+    """
+    HEA-TI-style layered ansatz:
+        [local rotations] + [global entangler block]
+    repeated 'reps' times.
+
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits.
+    reps : int
+        Number of layers.
+    entangler : str
+        Supported: "rxx", "cx".
+    fixed_entangler : bool
+        If True:
+            - rxx uses a fixed angle 'fixed_angle'
+            - cx is naturally fixed
+        If False:
+            - rxx gets one trainable parameter per layer
+    all_to_all : bool
+        If True, entangle every pair (i, j) with i < j.
+        If False, only nearest neighbors are entangled.
+    fixed_angle : float
+        Fixed angle for rxx if fixed_entangler=True.
+    """
+    qc = QuantumCircuit(n_qubits)
+
+    # 3 local rotation parameters per qubit per layer
+    n_local_params = reps * n_qubits * 3
+    local_params = ParameterVector("θ", n_local_params)
+
+    # one entangler parameter per layer for trainable rxx
+    if entangler == "rxx" and not fixed_entangler:
+        ent_params = ParameterVector("φ", reps)
+    else:
+        ent_params = None
+
+    idx = 0
+
+    for layer in range(reps):
+        # local single-qubit rotations
+        for q in range(n_qubits):
+            qc.rx(local_params[idx], q)
+            idx += 1
+            qc.ry(local_params[idx], q)
+            idx += 1
+            qc.rz(local_params[idx], q)
+            idx += 1
+
+        # choose connectivity
+        if all_to_all:
+            pairs = [(i, j) for i in range(n_qubits) for j in range(i + 1, n_qubits)]
+        else:
+            pairs = [(q, q + 1) for q in range(n_qubits - 1)]
+
+        # entangler block
+        if entangler == "rxx":
+            angle = fixed_angle if fixed_entangler else ent_params[layer]
+            for i, j in pairs:
+                qc.rxx(angle, i, j)
+
+        elif entangler == "cx":
+            for i, j in pairs:
+                qc.cx(i, j)
+
+        else:
+            raise ValueError(f"Unsupported entangler: {entangler}")
+        qc.barrier()
+
+    return qc
+
+
+def run_vqe_for_entangler(
+    entangler_type, n_qubits=4, reps=2, maxiter=200, optimizer="COBYLA"
+):
+    global ansatz, energy_history, theta_from_optimizer
+
+    if entangler_type == "rxx":
+        fixed_entangler = True
+        all_to_all = True  # ion-style
+    elif entangler_type == "cx":
+        fixed_entangler = True
+        all_to_all = False  # superconducting-style
+    else:
+        raise ValueError(f"Unsupported entangler_type: {entangler_type}")
+
+    ansatz = build_hea_ti_ansatz(
+        n_qubits=n_qubits,
+        reps=reps,
+        entangler=entangler_type,
+        fixed_entangler=fixed_entangler,
+        all_to_all=all_to_all,
+    )
+
+    initial_params = np.random.uniform(-np.pi, np.pi, ansatz.num_parameters)
+
+    from qiskit.primitives import StatevectorEstimator
+
+    cost_function, energy_history, theta_history = make_cost_function(
+        circuit=ansatz,
+        hamiltonian=build_molecule_hamiltonian_jw(
+            atom="H 0 0 0; H 0 0 0.735",
+            basis="sto3g",
+            charge=0,
+            spin=0,
+        )[0],
+        estimator=StatevectorEstimator(),
+        nuclear_repulsion=0.0,
+    )
+
+    result = minimize(
+        cost_function, initial_params, method=optimizer, options={"maxiter": maxiter}
+    )
+
+    return {
+        "entangler": entangler_type,
+        "all_to_all": all_to_all,
+        "fixed_entangler": fixed_entangler,
+        "result": result,
+        "history": energy_history,
+        "params": theta_history,
+        "num_parameters": ansatz.num_parameters,
+        "circuit": ansatz,
+    }
