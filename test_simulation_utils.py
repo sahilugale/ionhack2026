@@ -16,8 +16,11 @@ from qiskit.primitives import BackendEstimatorV2
 from qiskit.transpiler import CouplingMap
 from typing import Literal
 
-from simulation_utils import run_vqe, hydrogen_config
+from simulation_utils import run_vqe, hydrogen_config, lih_config
 from plotting_utils import plot_vqe_convergence
+
+
+
 
 
 ansatz_types = [
@@ -37,7 +40,8 @@ results = run_vqe(
     maxiter=500)
 
 
-plot_vqe_convergence(results, exact_energy=hydrogen_config["reference_energy"], title="VQE Convergence for H2 with UCC Ansatz")
+plot_vqe_convergence(results, exact_energy=lih_config["reference_energy"], title="VQE Convergence for H2 with UCC Ansatz")
+
 
 
 

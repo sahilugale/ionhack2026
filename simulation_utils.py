@@ -247,7 +247,7 @@ def build_h2_hamiltonian_jw(
     return hamiltonian_jw, nuclear_repulsion, e_ground_elec
 
 
-def make_cost_function(circuit, hamiltonian, estimator, nuclear_repulsion):
+def make_cost_function(circuit, hamiltonian, estimator, nuclear_repulsion,classical_shift):
     """Return a ``(cost_fn, energy_history, theta_history)`` triple.
 
     The returned *cost_fn* accepts a flat parameter array and evaluates
@@ -283,7 +283,7 @@ def make_cost_function(circuit, hamiltonian, estimator, nuclear_repulsion):
         job = estimator.run([pub])
         # np.asarray(...).flat[0] handles both scalar (BackendEstimatorV2)
         # and 1-element array (StatevectorEstimator) result shapes.
-        energy = float(np.asarray(job.result()[0].data.evs).flat[0]) + nuclear_repulsion
+        energy = float(np.asarray(job.result()[0].data.evs).flat[0]) + classical_shift
         if store_history:
             energy_history.append(energy)
             theta_history.append(np.asarray(params).copy())
@@ -437,7 +437,7 @@ def run_vqe(
         pub = (transpiled_ansatz, hamiltonian, [params])
         result = estimator.run([pub]).result()
         energy = float(result[0].data.evs[0])
-        total_energy = energy  # + classical_shift
+        total_energy = energy  + classical_shift #+ nuclear_repulsion
         estimator_log.append(total_energy)
         return energy
 
@@ -448,7 +448,7 @@ def run_vqe(
         options={"maxiter": maxiter},
     )
 
-    final_energy = result.fun + classical_shift
+    final_energy = result.fun + classical_shift #+ nuclear_repulsion
 
     return {
         "molecule": molecule_config["atom"],
@@ -482,6 +482,8 @@ def run_vqe_multi(
     methods: list[str] | None = None,
     maxiter: int = 200,
     seed: int | None = None,
+    classical_shift: float = 0.0,
+    ansatz_type: str | None = None,
 ) -> dict:
     """Run VQE independently for each classical optimizer method.
 
@@ -508,15 +510,18 @@ def run_vqe_multi(
     """
 
     if methods is None:
-        methods = ["COBYLA", "BFGS", "Nelder-Mead", "NFT"]
+        methods = ["COBYLA", "BFGS", "Nelder-Mead"]
 
     rng = np.random.default_rng(seed)
-    initial_params = rng.uniform(-np.pi, np.pi, circuit.num_parameters)
-
+    if ansatz_type in {"ucc", "uccsd"}:
+        initial_params = np.zeros(circuit.num_parameters)
+    else:
+        initial_params = rng.uniform(-0.1, 0.1, circuit.num_parameters)
+  
     results: dict = {}
     for m in methods:
         cost_fn, energy_history, theta_history = make_cost_function(
-            circuit, hamiltonian, estimator, nuclear_repulsion
+            circuit, hamiltonian, estimator, nuclear_repulsion,classical_shift
         )
         res = minimize(cost_fn, initial_params, method=m, options={"maxiter": maxiter})
         results[m] = {
@@ -584,14 +589,16 @@ def build_uccsd_ansatz(
         Parameterised UCCSD circuit ready for VQE.
     """
     from qiskit_nature.second_q.circuit.library import HartreeFock, UCCSD
-    from qiskit_nature.second_q.mappers import ParityMapper
+    from qiskit_nature.second_q.mappers import JordanWignerMapper
 
-    mapper = ParityMapper(num_particles=num_particles)
+    mapper = JordanWignerMapper()
+
     initial_state = HartreeFock(
         num_spatial_orbitals=num_spatial_orbitals,
         num_particles=num_particles,
         qubit_mapper=mapper,
     )
+
     return UCCSD(
         num_spatial_orbitals=num_spatial_orbitals,
         num_particles=num_particles,
@@ -599,11 +606,10 @@ def build_uccsd_ansatz(
         initial_state=initial_state,
     )
 
-
 def build_ucc_ansatz(
     num_spatial_orbitals: int,
     num_particles: tuple[int, int] = (1, 1),
-    excitation_type: str = "sd",
+    excitation_type: str = "s",
 ):
     """Build a UCC ansatz with HartreeFock initial state via ParityMapper.
 
@@ -623,14 +629,16 @@ def build_ucc_ansatz(
         Parameterised UCC circuit ready for VQE.
     """
     from qiskit_nature.second_q.circuit.library import HartreeFock, UCC
-    from qiskit_nature.second_q.mappers import ParityMapper
+    from qiskit_nature.second_q.mappers import JordanWignerMapper
 
-    mapper = ParityMapper(num_particles=num_particles)
+    mapper = JordanWignerMapper()
+
     initial_state = HartreeFock(
         num_spatial_orbitals=num_spatial_orbitals,
         num_particles=num_particles,
         qubit_mapper=mapper,
     )
+
     return UCC(
         num_spatial_orbitals=num_spatial_orbitals,
         num_particles=num_particles,
