@@ -14,7 +14,17 @@ moleculeName = Literal["H2", "LiH"]
 
 hardwareName = Literal["superconducting", "ion_trap"]
 
-optimizers = Literal[
+optimizers_literal = Literal[
+    "COBYLA",
+    "BFGS",
+    "Nelder-Mead",
+    "SLSQP",
+    "Powell",
+    "TNC",
+    "NFT",
+]
+
+optimizers = [
     "COBYLA",
     "BFGS",
     "Nelder-Mead",
@@ -338,7 +348,7 @@ def build_estimator(
 
 def run_vqe(
     molecule_config: dict,
-    method: optimizers,
+    method: optimizers_literal,
     hardware_name: hardwareName,
     ansatz_type: ansatzType,
     layers: int = 2,
@@ -567,6 +577,7 @@ def build_uccsd_ansatz(
 def build_ucc_ansatz(
     num_spatial_orbitals: int,
     num_particles: tuple[int, int] = (1, 1),
+    excitation_type: str = "sd",
 ):
     """Build a UCC ansatz with HartreeFock initial state via ParityMapper.
 
@@ -576,6 +587,9 @@ def build_ucc_ansatz(
         Number of spatial orbitals in the active space.
     num_particles : tuple[int, int]
         (n_alpha, n_beta) electron counts.
+    excitation_type : str
+        Type of excitation to include in the ansatz.
+
 
     Returns
     -------
@@ -596,6 +610,7 @@ def build_ucc_ansatz(
         num_particles=num_particles,
         qubit_mapper=mapper,
         initial_state=initial_state,
+        excitations=excitation_type,
     )
 
 
@@ -653,9 +668,11 @@ def build_heuristic_ansatz(qubits, layers):
     return qc
 
 
-def hardware_efficient_ansatz(qubits, reps=1, entangle_angle=np.pi / 2):
+def hardware_efficient_ansatz(qubits):
     qc = QuantumCircuit(qubits)
 
+    reps = 1
+    entangle_angle = np.pi / 2
     # Now we only need parameters for the rotation layers (RY, RZ)
     num_params = qubits * 2 * (reps + 1)
     theta = ParameterVector("θ", length=num_params)
