@@ -1,19 +1,71 @@
 from __future__ import annotations
+from typing_extensions import Literal
 
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import minimize
 from qiskit import transpile
 from qiskit.transpiler import CouplingMap
+import matplotlib.colors as mcolors
+import numpy as np
 
-# Default color palette used in optimizer convergence plots
-OPTIMIZER_COLORS: dict[str, str] = {
-    "COBYLA": "blue",
-    "BFGS": "green",
-    "Nelder-Mead": "cyan",
-    "SLSQP": "orange",
-    "Powell": "purple",
-    "TNC": "magenta",
+moleculeName = Literal["H2", "LiH"]
+
+hardwareName = Literal[
+    "superconducting",
+    "ion_trap"
+]
+
+optimizers = Literal[
+    "COBYLA",
+    "BFGS",
+    "Nelder-Mead",
+    "SLSQP",
+    "Powell",
+    "TNC",
+]
+
+ansatzType = Literal[
+    "ry_cnot",
+    "uccsd"
+]
+
+start_color = "#2596be"
+end_color = "#d80780"
+
+cmap = mcolors.LinearSegmentedColormap.from_list(
+    "optimizer_palette",
+    [start_color, end_color]
+)
+
+colors = [mcolors.to_hex(cmap(i)) for i in np.linspace(0, 1, len(optimizers))]
+
+OPTIMIZER_COLORS = dict(zip(optimizers, colors))
+
+molecule_configs = {
+    "H2": {
+        "atom": "H 0 0 0; H 0 0 0.735",
+        "basis": "sto3g",
+        "reference_energy": -1.136189454088,
+    },
+    "LiH": {
+        "atom": "Li 0 0 0; H 0 0 1.5",
+        "basis": "sto3g",
+        "reference_energy": -7.8415,
+    },
+}
+
+hardware_configs = {
+    "superconducting": {
+        "label": "Superconducting (CX, linear NN)",
+        "basis_gates": ["rz", "sx", "x", "cx"],
+        "coupling_type": "line",
+    },
+    "ion_trap": {
+        "label": "Ion trap (RXX, all-to-all)",
+        "basis_gates": ["rx", "rz", "rxx"],
+        "coupling_type": "full",
+    },
 }
 
 
@@ -127,6 +179,176 @@ def make_cost_function(circuit, hamiltonian, estimator):
 
     return cost_fn, energy_history, theta_history
 
+
+
+def get_coupling_map(n_qubits, coupling_type):
+    if coupling_type == "line":
+        return CouplingMap.from_line(n_qubits)
+    elif coupling_type == "full":
+        return CouplingMap.from_full(n_qubits)
+    else:
+        raise ValueError(f"Unknown coupling type: {coupling_type}")
+    
+def build_noise_model(hardware_name, p_single=2e-4, p_double=1e-2):
+    from qiskit_aer.noise import NoiseModel, depolarizing_error
+    
+    noise_model = NoiseModel()
+
+    error_single = depolarizing_error(p_single, 1)
+    error_double = depolarizing_error(p_double, 2)
+
+    if hardware_name == "ion_trap":
+        noise_model.add_all_qubit_quantum_error(error_single, ["rx", "ry", "rz"])
+        noise_model.add_all_qubit_quantum_error(error_double, ["rxx"])
+
+    elif hardware_name == "superconducting":
+        noise_model.add_all_qubit_quantum_error(error_single, ["rz", "sx", "x"])
+        noise_model.add_all_qubit_quantum_error(error_double, ["cx"])
+
+    else:
+        raise ValueError(f"Unknown hardware: {hardware_name}")
+
+    return noise_model
+    
+
+def build_estimator(
+    hardware_name,
+    use_noise=False,
+    p_single=3e-4,
+    p_double=1e-2,
+    shots=4096,
+    seed=7,
+):
+    
+    from qiskit.primitives import StatevectorEstimator, BackendEstimatorV2
+    from qiskit_aer import AerSimulator
+    from qiskit_aer.noise import NoiseModel, depolarizing_error
+    
+    if not use_noise:
+        return StatevectorEstimator(), None
+
+    noise_model = build_noise_model(
+        hardware_name=hardware_name,
+        p_single=p_single,
+        p_double=p_double,
+    )
+
+    backend = AerSimulator(
+        noise_model=noise_model,
+        shots=shots,
+        seed_simulator=seed,
+    )
+
+    estimator = BackendEstimatorV2(
+        backend=backend,
+        options={"seed_simulator": seed},
+    )
+
+    return estimator, noise_model
+
+def build_problem(molecule_cfg):
+    from qiskit_nature.second_q.drivers import PySCFDriver
+    from qiskit_nature.second_q.mappers import JordanWignerMapper
+    
+    driver = PySCFDriver(
+        atom=molecule_cfg["atom"],
+        basis=molecule_cfg["basis"],
+    )
+    problem = driver.run()
+
+    mapper = JordanWignerMapper()
+    hamiltonian = mapper.map(problem.second_q_ops()[0])
+    classical_shift = sum(problem.hamiltonian.constants.values())
+
+    return hamiltonian, classical_shift
+
+def run_vqe(
+    molecule_name: moleculeName,
+    method: optimizers,
+    hardware_name: hardwareName,
+    ansatz_type: ansatzType,
+    layers: int = 2,
+    maxiter: int = 150,
+    seed: int = 7,
+    use_noise: bool = False,
+    p_single: float = 3e-4,
+    p_double: float = 1e-2,
+    shots: int = 4096,
+):
+    molecule_cfg = molecule_configs[molecule_name]
+    hardware_cfg = hardware_configs[hardware_name]
+
+    hamiltonian, classical_shift = build_problem(molecule_cfg)
+    num_qubits = hamiltonian.num_qubits
+
+    if ansatz_type == "ry_cnot":
+        logical_ansatz = build_ry_cnot_ansatz(num_qubits, layers=layers)
+    else:
+        raise ValueError(f"Unknown ansatz_type: {ansatz_type}")
+
+    coupling_map = get_coupling_map(num_qubits, hardware_cfg["coupling_type"])
+
+    transpiled_ansatz = transpile(
+        logical_ansatz,
+        basis_gates=hardware_cfg["basis_gates"],
+        coupling_map=coupling_map,
+        optimization_level=3,
+        seed_transpiler=123,
+    )
+
+    estimator, noise_model = build_estimator(
+        hardware_name=hardware_name,
+        use_noise=use_noise,
+        p_single=p_single,
+        p_double=p_double,
+        shots=shots,
+    )
+
+    rng = np.random.default_rng(seed)
+    initial_point = rng.uniform(-0.1, 0.1, size=transpiled_ansatz.num_parameters)
+
+    estimator_log = []
+
+    def cost_function(params):
+        pub = (transpiled_ansatz, hamiltonian, [params])
+        result = estimator.run([pub]).result()
+        energy = float(result[0].data.evs[0])
+        total_energy = energy + classical_shift
+        estimator_log.append(total_energy)
+        return energy
+
+    result = minimize(
+        cost_function,
+        x0=initial_point,
+        method=method,
+        options={"maxiter": maxiter},
+    )
+
+    final_energy = result.fun + classical_shift
+
+    return {
+        "molecule": molecule_name,
+        "method": method,
+        "hardware": hardware_name,
+        "hardware_label": hardware_cfg["label"],
+        "ansatz_type": ansatz_type,
+        "reference_energy": molecule_cfg["reference_energy"],
+        "final_energy": final_energy,
+        "estimator_log": estimator_log,
+        "result": result,
+        "transpiled_ansatz": transpiled_ansatz,
+        "depth": transpiled_ansatz.depth(),
+        "size": transpiled_ansatz.size(),
+        "num_2q": sum(
+            1 for instr in transpiled_ansatz.data
+            if instr.operation.num_qubits == 2
+        ),
+        "use_noise": use_noise,
+        "p_single": p_single if use_noise else None,
+        "p_double": p_double if use_noise else None,
+        "shots": shots if use_noise else None,
+        "noise_model": noise_model,
+    }
 
 def run_vqe_multi(
     circuit,
@@ -273,17 +495,21 @@ def build_ry_cnot_ansatz(n_qubits: int, layers: int = 1):
         Parameterised circuit with ``n_qubits * layers`` parameters.
     """
     from qiskit.circuit import QuantumCircuit, ParameterVector
-
+    
+    params = ParameterVector("theta", n_qubits * layers)
     qc = QuantumCircuit(n_qubits)
-    theta = ParameterVector("θ", n_qubits * layers)
 
-    for layer in range(layers):
+    p = 0
+    for _ in range(layers):
         for q in range(n_qubits):
-            qc.ry(theta[layer * n_qubits + q], q)
+            qc.ry(params[p], q)
+            p += 1
 
-    for q in range(n_qubits - 1):
-        qc.cx(q, q + 1)
-    qc.cx(n_qubits - 1, 0)
+        for q in range(n_qubits - 1):
+            qc.cx(q, q + 1)
+
+        if n_qubits > 2:
+            qc.cx(n_qubits - 1, 0)
 
     return qc
 
