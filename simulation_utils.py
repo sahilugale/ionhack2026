@@ -44,7 +44,7 @@ optimizers_list = [
     "NFT",
 ]
 
-ansatzType = Literal["ry_cnot", "uccsd","ucc", "heuristic", "hardware_efficient"]
+ansatzType = Literal["ry_cnot", "uccsd", "ucc", "heuristic", "hardware_efficient"]
 
 start_color = "#2596be"
 end_color = "#d80780"
@@ -127,7 +127,7 @@ def build_molecule_hamiltonian_jw(
     charge: int = 0,
     spin: int = 0,
     active_electrons: int | None = None,
-    active_orbitals: int | None = None
+    active_orbitals: int | None = None,
 ) -> tuple:
     """Build the Jordan-Wigner Hamiltonian for an arbitrary molecule via PySCF.
 
@@ -247,7 +247,7 @@ def build_h2_hamiltonian_jw(
     return hamiltonian_jw, nuclear_repulsion, e_ground_elec
 
 
-def make_cost_function(circuit, hamiltonian, estimator):
+def make_cost_function(circuit, hamiltonian, estimator, nuclear_repulsion):
     """Return a ``(cost_fn, energy_history, theta_history)`` triple.
 
     The returned *cost_fn* accepts a flat parameter array and evaluates
@@ -283,7 +283,7 @@ def make_cost_function(circuit, hamiltonian, estimator):
         job = estimator.run([pub])
         # np.asarray(...).flat[0] handles both scalar (BackendEstimatorV2)
         # and 1-element array (StatevectorEstimator) result shapes.
-        energy = float(np.asarray(job.result()[0].data.evs).flat[0])
+        energy = float(np.asarray(job.result()[0].data.evs).flat[0]) + nuclear_repulsion
         if store_history:
             energy_history.append(energy)
             theta_history.append(np.asarray(params).copy())
@@ -389,13 +389,19 @@ def run_vqe(
     elif ansatz_type == "uccsd":
         logical_ansatz = build_uccsd_ansatz(
             num_spatial_orbitals=molecule_config["active_orbitals"],
-            num_particles=(molecule_config["active_electrons"]//2, molecule_config["active_electrons"]//2),
+            num_particles=(
+                molecule_config["active_electrons"] // 2,
+                molecule_config["active_electrons"] // 2,
+            ),
         )
     elif ansatz_type == "ucc":
-        
+
         logical_ansatz = build_ucc_ansatz(
             num_spatial_orbitals=molecule_config["active_orbitals"],
-            num_particles=(molecule_config["active_electrons"]//2, molecule_config["active_electrons"]//2),
+            num_particles=(
+                molecule_config["active_electrons"] // 2,
+                molecule_config["active_electrons"] // 2,
+            ),
         )
     elif ansatz_type == "heuristic":
         logical_ansatz = build_heuristic_ansatz(num_qubits, layers=layers)
@@ -431,7 +437,7 @@ def run_vqe(
         pub = (transpiled_ansatz, hamiltonian, [params])
         result = estimator.run([pub]).result()
         energy = float(result[0].data.evs[0])
-        total_energy = energy #+ classical_shift
+        total_energy = energy  # + classical_shift
         estimator_log.append(total_energy)
         return energy
 
@@ -471,6 +477,7 @@ def run_vqe(
 def run_vqe_multi(
     circuit,
     hamiltonian,
+    nuclear_repulsion,
     estimator,
     methods: list[str] | None = None,
     maxiter: int = 200,
@@ -509,7 +516,7 @@ def run_vqe_multi(
     results: dict = {}
     for m in methods:
         cost_fn, energy_history, theta_history = make_cost_function(
-            circuit, hamiltonian, estimator
+            circuit, hamiltonian, estimator, nuclear_repulsion
         )
         res = minimize(cost_fn, initial_params, method=m, options={"maxiter": maxiter})
         results[m] = {
@@ -628,7 +635,6 @@ def build_ucc_ansatz(
         num_spatial_orbitals=num_spatial_orbitals,
         num_particles=num_particles,
         qubit_mapper=mapper,
-        excitations="sd",
         initial_state=initial_state,
         excitations=excitation_type,
     )
