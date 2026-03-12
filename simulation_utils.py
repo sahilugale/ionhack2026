@@ -256,7 +256,7 @@ def build_uccsd_ansatz(
     )
 
 
-def build_qiskit_ucc_ansatz(
+def build_ucc_ansatz(
     num_spatial_orbitals: int,
     num_particles: tuple[int, int] = (1, 1),
 ):
@@ -326,7 +326,7 @@ def build_ry_cnot_ansatz(n_qubits: int, layers: int = 1):
     return qc
 
 
-def build_ucc_ansatz(qubits, layers):
+def build_heuristic_ansatz(qubits, layers):
     qc = QuantumCircuit(qubits)
     thetas = ParameterVector("theta", qubits * layers)
 
@@ -341,7 +341,7 @@ def build_ucc_ansatz(qubits, layers):
     return qc
 
 
-def build_fixed_ion_ansatz(qubits, reps=1, entangle_angle=np.pi / 2):
+def hardware_efficient_ansatz(qubits, reps=1, entangle_angle=np.pi / 2):
     qc = QuantumCircuit(qubits)
 
     # Now we only need parameters for the rotation layers (RY, RZ)
