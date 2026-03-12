@@ -68,7 +68,7 @@ def plot_vqe_convergence(
         ``{method: matplotlib_color}`` mapping.
         Falls back to :data:`OPTIMIZER_COLORS`.
     log_scale : bool
-        If ``True``, plot ``|E − E_exact|`` on a log scale instead of
+        If ``True``, plot ``|E - E_exact|`` on a log scale instead of
         the raw energy.
     nuclear_repulsion : float
         Constant added to every plotted energy value (useful for
@@ -76,12 +76,6 @@ def plot_vqe_convergence(
     figsize : tuple
         Matplotlib figure size.
 
-    Examples
-    --------
-    >>> plot_vqe_convergence(results, exact_energy, title="My VQE Run")
-    >>> plot_vqe_convergence(results, exact_energy, log_scale=True,
-    ...                      nuclear_repulsion=nuclear_repulsion,
-    ...                      ylabel="Total Energy (Ha)")
     """
     if colors is None:
         colors = OPTIMIZER_COLORS
