@@ -38,13 +38,104 @@ def exact_ground_energy(hamiltonian) -> float:
     return float(np.min(np.linalg.eigvalsh(hamiltonian.to_matrix())))
 
 
+def build_molecule_hamiltonian_jw(
+    atom: str = "H 0 0 0; H 0 0 0.735",
+    basis: str = "sto3g",
+    charge: int = 0,
+    spin: int = 0,
+    active_electrons: int | None = None,
+    active_orbitals: int | None = None,
+) -> tuple:
+    """Build the Jordan-Wigner Hamiltonian for an arbitrary molecule via PySCF.
+
+    Optionally applies an active-space reduction before mapping.
+    Prints the exact electronic and total ground-state energies.
+
+    Parameters
+    ----------
+    atom : str
+        Atomic coordinates in PySCF format, e.g.
+        ``"H 0 0 0; H 0 0 0.735"`` or ``"Li 0 0 0; H 0 0 1.594"``.
+    basis : str
+        Gaussian basis set name (default: ``"sto3g"``).
+    charge : int
+        Molecular charge (default: 0).
+    spin : int
+        Spin multiplicity minus one (2S, default: 0 for singlet).
+    active_electrons : int | None
+        Number of active electrons for :class:`ActiveSpaceTransformer`.
+        Both *active_electrons* and *active_orbitals* must be provided
+        together to activate the reduction.
+    active_orbitals : int | None
+        Number of active spatial orbitals for the active-space reduction.
+
+    Returns
+    -------
+    hamiltonian_jw : SparsePauliOp
+        Jordan-Wigner mapped Hamiltonian (electronic part).
+    nuclear_repulsion : float
+        Nuclear repulsion constant to add for total energies.
+    e_ground_elec : float
+        Exact electronic ground-state energy.
+    num_spatial_orbitals : int
+        Number of spatial orbitals (after any active-space reduction),
+        useful for constructing a compatible ansatz.
+    num_particles : tuple[int, int]
+        ``(n_alpha, n_beta)`` electron counts (after active-space reduction).
+    """
+    from qiskit_nature.units import DistanceUnit
+    from qiskit_nature.second_q.drivers import PySCFDriver
+    from qiskit_nature.second_q.mappers import JordanWignerMapper
+    from qiskit_nature.second_q.transformers import ActiveSpaceTransformer
+
+    driver = PySCFDriver(
+        atom=atom,
+        basis=basis,
+        charge=charge,
+        spin=spin,
+        unit=DistanceUnit.ANGSTROM,
+    )
+    problem = driver.run()
+
+    if active_electrons is not None and active_orbitals is not None:
+        transformer = ActiveSpaceTransformer(active_electrons, active_orbitals)
+        problem = transformer.transform(problem)
+
+    hamiltonian_jw = JordanWignerMapper().map(problem.hamiltonian.second_q_op())
+    nuclear_repulsion = problem.nuclear_repulsion_energy
+
+    num_spatial_orbitals = problem.num_spatial_orbitals
+    num_particles = problem.num_particles  # (n_alpha, n_beta)
+
+    e_ground_elec = exact_ground_energy(hamiltonian_jw)
+    print(f"Molecule:                            {atom}")
+    print(f"Basis:                               {basis}")
+    print(f"Qubits (JW mapping):                 {hamiltonian_jw.num_qubits}")
+    print(f"Spatial orbitals:                    {num_spatial_orbitals}")
+    print(f"Electrons (alpha, beta):             {num_particles}")
+    print(f"Exact Electronic Ground Energy:      {e_ground_elec:.6f} Ha")
+    print(
+        f"Exact Total Ground State Energy:     {e_ground_elec + nuclear_repulsion:.6f} Ha"
+    )
+
+    return (
+        hamiltonian_jw,
+        nuclear_repulsion,
+        e_ground_elec,
+        num_spatial_orbitals,
+        num_particles,
+    )
+
+
 def build_h2_hamiltonian_jw(
     bond_length: float = 0.735,
     basis: str = "sto3g",
 ) -> tuple:
     """Build the H2 Jordan-Wigner Hamiltonian from a PySCF calculation.
 
-    Prints the exact electronic and total ground-state energies.
+    Convenience wrapper around :func:`build_molecule_hamiltonian_jw` kept
+    for backwards compatibility.  For other molecules use
+    :func:`build_molecule_hamiltonian_jw` directly.
 
     Parameters
     ----------
@@ -56,33 +147,17 @@ def build_h2_hamiltonian_jw(
     Returns
     -------
     hamiltonian_jw : SparsePauliOp
-        Jordan-Wigner mapped Hamiltonian (electronic part).
     nuclear_repulsion : float
-        Nuclear repulsion constant to add for total energies.
     e_ground_elec : float
-        Exact electronic ground-state energy.
     """
-    from qiskit_nature.units import DistanceUnit
-    from qiskit_nature.second_q.drivers import PySCFDriver
-    from qiskit_nature.second_q.mappers import JordanWignerMapper
-
-    driver = PySCFDriver(
-        atom=f"H 0 0 0; H 0 0 {bond_length}",
-        basis=basis,
-        charge=0,
-        spin=0,
-        unit=DistanceUnit.ANGSTROM,
+    hamiltonian_jw, nuclear_repulsion, e_ground_elec, _, _ = (
+        build_molecule_hamiltonian_jw(
+            atom=f"H 0 0 0; H 0 0 {bond_length}",
+            basis=basis,
+            charge=0,
+            spin=0,
+        )
     )
-    problem = driver.run()
-    hamiltonian_jw = JordanWignerMapper().map(problem.hamiltonian.second_q_op())
-    nuclear_repulsion = problem.nuclear_repulsion_energy
-
-    e_ground_elec = exact_ground_energy(hamiltonian_jw)
-    print(f"Exact Electronic Ground Energy:      {e_ground_elec:.6f} Ha")
-    print(
-        f"Exact Total Ground State Energy:     {e_ground_elec + nuclear_repulsion:.6f} Ha"
-    )
-
     return hamiltonian_jw, nuclear_repulsion, e_ground_elec
 
 
