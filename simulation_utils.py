@@ -1,5 +1,6 @@
 from __future__ import annotations
 from typing_extensions import Literal
+from qiskit.circuit import ParameterVector
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -11,10 +12,7 @@ import numpy as np
 
 moleculeName = Literal["H2", "LiH"]
 
-hardwareName = Literal[
-    "superconducting",
-    "ion_trap"
-]
+hardwareName = Literal["superconducting", "ion_trap"]
 
 optimizers = Literal[
     "COBYLA",
@@ -23,36 +21,49 @@ optimizers = Literal[
     "SLSQP",
     "Powell",
     "TNC",
+    "NFT",
 ]
 
-ansatzType = Literal[
-    "ry_cnot",
-    "uccsd"
-]
+ansatzType = Literal["ry_cnot", "uccsd"]
 
 start_color = "#2596be"
 end_color = "#d80780"
 
 cmap = mcolors.LinearSegmentedColormap.from_list(
-    "optimizer_palette",
-    [start_color, end_color]
+    "optimizer_palette", [start_color, end_color]
 )
 
 colors = [mcolors.to_hex(cmap(i)) for i in np.linspace(0, 1, len(optimizers))]
 
 OPTIMIZER_COLORS = dict(zip(optimizers, colors))
 
+hydrogen_config = {
+    "atom": "H 0 0 0; H 0 0 0.735",
+    "basis": "sto3g",
+    "reference_energy": -1.136189454088,
+    "charge": 0,
+    "spin": 0,
+    "active_electrons": None,
+    "active_orbitals": None,
+}
+lih_config = {
+    "atom": "Li 0 0 0; H 0 0 1.5",
+    "basis": "sto3g",
+    "reference_energy": -7.8415,
+    "charge": 0,
+    "spin": 0,
+    "active_electrons": 2,
+    "active_orbitals": 2,
+}
+
 molecule_configs = {
-    "H2": {
-        "atom": "H 0 0 0; H 0 0 0.735",
-        "basis": "sto3g",
-        "reference_energy": -1.136189454088,
-    },
-    "LiH": {
-        "atom": "Li 0 0 0; H 0 0 1.5",
-        "basis": "sto3g",
-        "reference_energy": -7.8415,
-    },
+    "atom": str,
+    "basis": str,
+    "reference_energy": float,
+    "charge": int | None,
+    "spin": int | None,
+    "active_electrons": int | None,
+    "active_orbitals": int | None,
 }
 
 hardware_configs = {
@@ -155,6 +166,7 @@ def build_molecule_hamiltonian_jw(
 
     num_spatial_orbitals = problem.num_spatial_orbitals
     num_particles = problem.num_particles  # (n_alpha, n_beta)
+    classical_shift = sum(problem.hamiltonian.constants.values())
 
     e_ground_elec = exact_ground_energy(hamiltonian_jw)
     print(f"Molecule:                            {atom}")
@@ -166,6 +178,7 @@ def build_molecule_hamiltonian_jw(
     print(
         f"Exact Total Ground State Energy:     {e_ground_elec + nuclear_repulsion:.6f} Ha"
     )
+    print(f"classical shift (Hamiltonian constant terms): {classical_shift:.6f} Ha")
 
     return (
         hamiltonian_jw,
@@ -173,6 +186,7 @@ def build_molecule_hamiltonian_jw(
         e_ground_elec,
         num_spatial_orbitals,
         num_particles,
+        classical_shift,
     )
 
 
@@ -255,7 +269,6 @@ def make_cost_function(circuit, hamiltonian, estimator):
     return cost_fn, energy_history, theta_history
 
 
-
 def get_coupling_map(n_qubits, coupling_type):
     if coupling_type == "line":
         return CouplingMap.from_line(n_qubits)
@@ -263,10 +276,11 @@ def get_coupling_map(n_qubits, coupling_type):
         return CouplingMap.from_full(n_qubits)
     else:
         raise ValueError(f"Unknown coupling type: {coupling_type}")
-    
+
+
 def build_noise_model(hardware_name, p_single=2e-4, p_double=1e-2):
     from qiskit_aer.noise import NoiseModel, depolarizing_error
-    
+
     noise_model = NoiseModel()
 
     error_single = depolarizing_error(p_single, 1)
@@ -284,7 +298,7 @@ def build_noise_model(hardware_name, p_single=2e-4, p_double=1e-2):
         raise ValueError(f"Unknown hardware: {hardware_name}")
 
     return noise_model
-    
+
 
 def build_estimator(
     hardware_name,
@@ -294,11 +308,11 @@ def build_estimator(
     shots=4096,
     seed=7,
 ):
-    
+
     from qiskit.primitives import StatevectorEstimator, BackendEstimatorV2
     from qiskit_aer import AerSimulator
     from qiskit_aer.noise import NoiseModel, depolarizing_error
-    
+
     if not use_noise:
         return StatevectorEstimator(), None
 
@@ -321,24 +335,9 @@ def build_estimator(
 
     return estimator, noise_model
 
-def build_problem(molecule_cfg):
-    from qiskit_nature.second_q.drivers import PySCFDriver
-    from qiskit_nature.second_q.mappers import JordanWignerMapper
-    
-    driver = PySCFDriver(
-        atom=molecule_cfg["atom"],
-        basis=molecule_cfg["basis"],
-    )
-    problem = driver.run()
-
-    mapper = JordanWignerMapper()
-    hamiltonian = mapper.map(problem.second_q_ops()[0])
-    classical_shift = sum(problem.hamiltonian.constants.values())
-
-    return hamiltonian, classical_shift
 
 def run_vqe(
-    molecule_name: moleculeName,
+    molecule_config: dict,
     method: optimizers,
     hardware_name: hardwareName,
     ansatz_type: ansatzType,
@@ -350,14 +349,29 @@ def run_vqe(
     p_double: float = 1e-2,
     shots: int = 4096,
 ):
-    molecule_cfg = molecule_configs[molecule_name]
     hardware_cfg = hardware_configs[hardware_name]
 
-    hamiltonian, classical_shift = build_problem(molecule_cfg)
+    hamiltonian, _, _, _, _, classical_shift = build_molecule_hamiltonian_jw(
+        **molecule_config
+    )
     num_qubits = hamiltonian.num_qubits
 
     if ansatz_type == "ry_cnot":
         logical_ansatz = build_ry_cnot_ansatz(num_qubits, layers=layers)
+    elif ansatz_type == "uccsd":
+        logical_ansatz = build_uccsd_ansatz(
+            num_spatial_orbitals=molecule_config["reference_energy"],
+            num_particles=(1, 1),
+        )
+    elif ansatz_type == "ucc":
+        logical_ansatz = build_ucc_ansatz(
+            num_spatial_orbitals=molecule_config["reference_energy"],
+            num_particles=(1, 1),
+        )
+    elif ansatz_type == "heuristic":
+        logical_ansatz = build_heuristic_ansatz(num_qubits, layers=layers)
+    elif ansatz_type == "hardware_efficient":
+        logical_ansatz = hardware_efficient_ansatz(num_qubits, reps=layers)
     else:
         raise ValueError(f"Unknown ansatz_type: {ansatz_type}")
 
@@ -402,12 +416,12 @@ def run_vqe(
     final_energy = result.fun + classical_shift
 
     return {
-        "molecule": molecule_name,
+        "molecule": molecule_config["atom"],
         "method": method,
         "hardware": hardware_name,
         "hardware_label": hardware_cfg["label"],
         "ansatz_type": ansatz_type,
-        "reference_energy": molecule_cfg["reference_energy"],
+        "reference_energy": molecule_config["reference_energy"],
         "final_energy": final_energy,
         "estimator_log": estimator_log,
         "result": result,
@@ -415,8 +429,7 @@ def run_vqe(
         "depth": transpiled_ansatz.depth(),
         "size": transpiled_ansatz.size(),
         "num_2q": sum(
-            1 for instr in transpiled_ansatz.data
-            if instr.operation.num_qubits == 2
+            1 for instr in transpiled_ansatz.data if instr.operation.num_qubits == 2
         ),
         "use_noise": use_noise,
         "p_single": p_single if use_noise else None,
@@ -424,6 +437,7 @@ def run_vqe(
         "shots": shots if use_noise else None,
         "noise_model": noise_model,
     }
+
 
 def run_vqe_multi(
     circuit,
@@ -605,7 +619,7 @@ def build_ry_cnot_ansatz(n_qubits: int, layers: int = 1):
         Parameterised circuit with ``n_qubits * layers`` parameters.
     """
     from qiskit.circuit import QuantumCircuit, ParameterVector
-    
+
     params = ParameterVector("theta", n_qubits * layers)
     qc = QuantumCircuit(n_qubits)
 
