@@ -3,8 +3,10 @@ from __future__ import annotations
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import minimize
-from qiskit import transpile
+from qiskit import QuantumCircuit, transpile
 from qiskit.transpiler import CouplingMap
+from qiskit.circuit import ParameterVector
+
 
 # Default color palette used in optimizer convergence plots
 OPTIMIZER_COLORS: dict[str, str] = {
@@ -14,6 +16,7 @@ OPTIMIZER_COLORS: dict[str, str] = {
     "SLSQP": "orange",
     "Powell": "purple",
     "TNC": "magenta",
+    "NFT": "red",
 }
 
 
@@ -161,7 +164,7 @@ def run_vqe_multi(
     """
 
     if methods is None:
-        methods = ["COBYLA", "BFGS", "Nelder-Mead"]
+        methods = ["COBYLA", "BFGS", "Nelder-Mead", "NFT"]
 
     rng = np.random.default_rng(seed)
     initial_params = rng.uniform(-np.pi, np.pi, circuit.num_parameters)
@@ -253,6 +256,41 @@ def build_uccsd_ansatz(
     )
 
 
+def build_qiskit_ucc_ansatz(
+    num_spatial_orbitals: int,
+    num_particles: tuple[int, int] = (1, 1),
+):
+    """Build a UCC ansatz with HartreeFock initial state via ParityMapper.
+
+    Parameters
+    ----------
+    num_spatial_orbitals : int
+        Number of spatial orbitals in the active space.
+    num_particles : tuple[int, int]
+        (n_alpha, n_beta) electron counts.
+
+    Returns
+    -------
+    UCC
+        Parameterised UCC circuit ready for VQE.
+    """
+    from qiskit_nature.second_q.circuit.library import HartreeFock, UCC
+    from qiskit_nature.second_q.mappers import ParityMapper
+
+    mapper = ParityMapper(num_particles=num_particles)
+    initial_state = HartreeFock(
+        num_spatial_orbitals=num_spatial_orbitals,
+        num_particles=num_particles,
+        qubit_mapper=mapper,
+    )
+    return UCC(
+        num_spatial_orbitals=num_spatial_orbitals,
+        num_particles=num_particles,
+        qubit_mapper=mapper,
+        initial_state=initial_state,
+    )
+
+
 def build_ry_cnot_ansatz(n_qubits: int, layers: int = 1):
     """Hardware-efficient RY + circular-CNOT ansatz.
 
@@ -284,6 +322,50 @@ def build_ry_cnot_ansatz(n_qubits: int, layers: int = 1):
     for q in range(n_qubits - 1):
         qc.cx(q, q + 1)
     qc.cx(n_qubits - 1, 0)
+
+    return qc
+
+
+def build_ucc_ansatz(qubits, layers):
+    qc = QuantumCircuit(qubits)
+    thetas = ParameterVector("theta", qubits * layers)
+
+    for i in range(layers):
+        for j in range(qubits):
+            qc.ry(thetas[i * qubits + j], j)
+
+    for i in range(qubits - 1):
+        qc.cx(i, i + 1)
+
+    qc.cx(qubits - 1, 0)
+    return qc
+
+
+def build_fixed_ion_ansatz(qubits, reps=1, entangle_angle=np.pi / 2):
+    qc = QuantumCircuit(qubits)
+
+    # Now we only need parameters for the rotation layers (RY, RZ)
+    num_params = qubits * 2 * (reps + 1)
+    theta = ParameterVector("θ", length=num_params)
+
+    idx = 0
+    # Initial Rotation Layer
+    for q in range(qubits):
+        qc.ry(theta[idx], q)
+        qc.rz(theta[idx + 1], q)
+        idx += 2
+
+    for _ in range(reps):
+        # FIXED All-to-all RXX entanglement
+        for i in range(qubits):
+            for j in range(i + 1, qubits):
+                qc.rxx(entangle_angle, i, j)  # No parameter here
+
+        # Subsequent Rotation Layer
+        for q in range(qubits):
+            qc.ry(theta[idx], q)
+            qc.rz(theta[idx + 1], q)
+            idx += 2
 
     return qc
 
