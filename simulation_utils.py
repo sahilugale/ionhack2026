@@ -24,7 +24,17 @@ optimizers = Literal[
     "NFT",
 ]
 
-ansatzType = Literal["ry_cnot", "uccsd"]
+optimizers_list = [
+    "COBYLA",
+    "BFGS",
+    "Nelder-Mead",
+    "SLSQP",
+    "Powell",
+    "TNC",
+    "NFT",
+]
+
+ansatzType = Literal["ry_cnot", "uccsd","ucc", "heuristic", "hardware_efficient"]
 
 start_color = "#2596be"
 end_color = "#d80780"
@@ -33,20 +43,22 @@ cmap = mcolors.LinearSegmentedColormap.from_list(
     "optimizer_palette", [start_color, end_color]
 )
 
-colors = [mcolors.to_hex(cmap(i)) for i in np.linspace(0, 1, len(optimizers))]
+colors = [mcolors.to_hex(cmap(i)) for i in np.linspace(0, 1, len(optimizers_list))]
 
-OPTIMIZER_COLORS = dict(zip(optimizers, colors))
+OPTIMIZER_COLORS = dict(zip(optimizers_list, colors))
 
 hydrogen_config = {
+    "name": "H2",
     "atom": "H 0 0 0; H 0 0 0.735",
     "basis": "sto3g",
     "reference_energy": -1.136189454088,
     "charge": 0,
     "spin": 0,
-    "active_electrons": None,
-    "active_orbitals": None,
+    "active_electrons": 2,
+    "active_orbitals": 2,
 }
 lih_config = {
+    "name": "LiH",
     "atom": "Li 0 0 0; H 0 0 1.5",
     "basis": "sto3g",
     "reference_energy": -7.8415,
@@ -57,6 +69,7 @@ lih_config = {
 }
 
 molecule_configs = {
+    "name": str,
     "atom": str,
     "basis": str,
     "reference_energy": float,
@@ -104,7 +117,7 @@ def build_molecule_hamiltonian_jw(
     charge: int = 0,
     spin: int = 0,
     active_electrons: int | None = None,
-    active_orbitals: int | None = None,
+    active_orbitals: int | None = None
 ) -> tuple:
     """Build the Jordan-Wigner Hamiltonian for an arbitrary molecule via PySCF.
 
@@ -352,7 +365,12 @@ def run_vqe(
     hardware_cfg = hardware_configs[hardware_name]
 
     hamiltonian, _, _, _, _, classical_shift = build_molecule_hamiltonian_jw(
-        **molecule_config
+        atom=molecule_config["atom"],
+        basis=molecule_config["basis"],
+        charge=molecule_config.get("charge", 0),
+        spin=molecule_config.get("spin", 0),
+        active_electrons=molecule_config.get("active_electrons"),
+        active_orbitals=molecule_config.get("active_orbitals"),
     )
     num_qubits = hamiltonian.num_qubits
 
@@ -360,13 +378,14 @@ def run_vqe(
         logical_ansatz = build_ry_cnot_ansatz(num_qubits, layers=layers)
     elif ansatz_type == "uccsd":
         logical_ansatz = build_uccsd_ansatz(
-            num_spatial_orbitals=molecule_config["reference_energy"],
-            num_particles=(1, 1),
+            num_spatial_orbitals=molecule_config["active_orbitals"],
+            num_particles=(molecule_config["active_electrons"]//2, molecule_config["active_electrons"]//2),
         )
     elif ansatz_type == "ucc":
+        
         logical_ansatz = build_ucc_ansatz(
-            num_spatial_orbitals=molecule_config["reference_energy"],
-            num_particles=(1, 1),
+            num_spatial_orbitals=molecule_config["active_orbitals"],
+            num_particles=(molecule_config["active_electrons"]//2, molecule_config["active_electrons"]//2),
         )
     elif ansatz_type == "heuristic":
         logical_ansatz = build_heuristic_ansatz(num_qubits, layers=layers)
@@ -402,7 +421,7 @@ def run_vqe(
         pub = (transpiled_ansatz, hamiltonian, [params])
         result = estimator.run([pub]).result()
         energy = float(result[0].data.evs[0])
-        total_energy = energy + classical_shift
+        total_energy = energy #+ classical_shift
         estimator_log.append(total_energy)
         return energy
 
@@ -595,6 +614,7 @@ def build_ucc_ansatz(
         num_spatial_orbitals=num_spatial_orbitals,
         num_particles=num_particles,
         qubit_mapper=mapper,
+        excitations="sd",
         initial_state=initial_state,
     )
 

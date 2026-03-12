@@ -7,6 +7,7 @@ from qiskit import transpile
 from qiskit.transpiler import CouplingMap
 import matplotlib.colors as mcolors
 import numpy as np
+import scienceplots
 
 optimizers = [
     "COBYLA",
@@ -14,8 +15,7 @@ optimizers = [
     "Nelder-Mead",
     "SLSQP",
     "Powell",
-    "TNC",
-    "NFT",
+    "TNC"
 ]
 
 start_color = "#2596be"
@@ -40,70 +40,89 @@ hardware_facecolors ={
     "ion_trap": "#d807815a",
 }
 
+
 def plot_vqe_convergence(
-    results: dict,
-    exact_energy: float,
-    title: str = "VQE Optimization Trajectory",
-    ylabel: str = "Estimated Energy",
-    colors: dict | None = None,
-    log_scale: bool = False,
-    nuclear_repulsion: float = 0.0,
-    figsize: tuple = (10, 6),
-) -> None:
+    results,
+    exact_energy=None,
+    nuclear_repulsion=0.0,
+    title="VQE Convergence",
+    figsize=(10,6),
+    log_scale=False,
+    ylabel="Energy (Hartree)",
+    colors=None
+):  
     """Plot VQE convergence curves from a *results* dict.
 
-    Parameters
-    ----------
-    results : dict
-        Output of :func:`run_vqe_multi` – maps method name to a dict
-        containing at least ``"estimator_log"``.
-    exact_energy : float
-        Reference energy (electronic).  A dashed red horizontal line is
-        drawn at ``exact_energy + nuclear_repulsion``.
-    title : str
-        Plot title.
-    ylabel : str
-        Y-axis label (overridden when ``log_scale=True``).
-    colors : dict | None
-        ``{method: matplotlib_color}`` mapping.
-        Falls back to :data:`OPTIMIZER_COLORS`.
-    log_scale : bool
-        If ``True``, plot ``|E - E_exact|`` on a log scale instead of
-        the raw energy.
-    nuclear_repulsion : float
-        Constant added to every plotted energy value (useful for
-        total-energy comparisons).
-    figsize : tuple
-        Matplotlib figure size.
+Parameters
+----------
+results : dict
+    Output of :func:`run_vqe_multi` – maps method name to a dict
+    containing at least ``"estimator_log"``.
+exact_energy : float
+    Reference energy (electronic).  A dashed red horizontal line is
+    drawn at ``exact_energy + nuclear_repulsion``.
+title : str
+    Plot title.
+ylabel : str
+    Y-axis label (overridden when ``log_scale=True``).
+colors : dict | None
+    ``{method: matplotlib_color}`` mapping.
+    Falls back to :data:`OPTIMIZER_COLORS`.
+log_scale : bool
+    If ``True``, plot ``|E - E_exact|`` on a log scale instead of
+    the raw energy.
+nuclear_repulsion : float
+    Constant added to every plotted energy value (useful for
+    total-energy comparisons).
+figsize : tuple
+    Matplotlib figure size.
 
-    """
-    if colors is None:
-        colors = OPTIMIZER_COLORS
+"""
 
-    ref = exact_energy + nuclear_repulsion
+    ref = exact_energy
+
     with plt.style.context(["science", "notebook"]):
-        fig,ax = plt.figure(figsize=figsize)
+
+        fig, ax = plt.subplots(figsize=figsize)
+
+        # handle single-run or multi-optimizer results
+        if "estimator_log" in results:
+            results = {"VQE": results}
 
         for method, data in results.items():
-            log = [e + nuclear_repulsion for e in data["estimator_log"]]
-            if log_scale:
-                log = [abs(e - ref) for e in log]
-            ax.plot(log, color=colors.get(method), label=method, lw=2)
 
-        if not log_scale:
-            ax.axhline(ref, color="red", linestyle="--", label="Exact Energy")
+            log = [e + nuclear_repulsion for e in data["estimator_log"]]
+
+            if log_scale and ref is not None:
+                log = [abs(e - ref) for e in log]
+
+            ax.plot(
+                log,
+                color=None if colors is None else colors.get(method),
+                label=method,
+                lw=2,
+            )
+
+        if not log_scale and ref is not None:
+            ax.axhline(
+                ref,
+                color="red",
+                linestyle="--",
+                label="Exact Energy",
+            )
 
         ax.set_xlabel("Optimizer Iteration")
         ax.set_ylabel(ylabel if not log_scale else "|E − E₀| (Hartree)")
         ax.set_title(title)
+
         if log_scale:
             ax.set_yscale("log")
-        ax.legend(fontsize = 14)
-        #ax.grid()
+
+        ax.legend(fontsize=14)
+        plt.tight_layout()
         plt.show()
         
-        
-def plot_hardware_comparison(results, molecule_name, method, noise_tag="ideal", markevery=5):
+def plot_hardware_comparison(results, hardware_configs, molecule_name, method, noise_tag="ideal", markevery=5):
     with plt.style.context(["science", "notebook"]):
         fig, ax = plt.subplots(figsize=(11, 7))
 
