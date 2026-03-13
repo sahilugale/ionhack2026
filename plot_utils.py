@@ -1,6 +1,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 import matplotlib.colors as mcolors
+from matplotlib.lines import Line2D
 
 try:
     import scienceplots
@@ -21,9 +22,12 @@ palette = [mcolors.to_hex(cmap(x)) for x in np.linspace(0, 1, len(optimizers))]
 colors = dict(zip(optimizers, palette))
 
 hw_styles = {
-    "Ion Trap": {"ls": "--", "marker": "s"},
-    "Superconducting": {"ls": "-", "marker": "o"},
+    "Ion Trap": {"ls": "-"},
+    "Superconducting": {"ls": "-"},
 }
+
+TITLE_PAD = 16
+LABEL_PAD = 10
 
 
 def extract_raw_zne(data, optimizer="COBYLA"):
@@ -51,7 +55,7 @@ def plot_vqe_convergence(history_data, ideal_hist, fci_energy, hardware_label):
         label="Noise-Free Baseline",
     )
 
-    style = hw_styles.get(hardware_label, {"ls": "-", "marker": None})
+    style = hw_styles.get(hardware_label, {"ls": "-"})
 
     for opt in optimizers:
 
@@ -66,8 +70,6 @@ def plot_vqe_convergence(history_data, ideal_hist, fci_energy, hardware_label):
             color=colors[opt],
             lw=2.2,
             label=f"{opt} Raw",
-            markersize=5,
-            markevery=10,
             **style,
         )
 
@@ -84,16 +86,36 @@ def plot_vqe_convergence(history_data, ideal_hist, fci_energy, hardware_label):
     ax.axhline(
         fci_energy,
         color=mcolors.to_hex(cmap(1.0)),
-        linestyle=":",
+        linestyle="-",
         lw=2,
         label="Exact FCI",
     )
 
-    ax.set_title(f"VQE Convergence – {hardware_label}", fontsize=16)
-    ax.set_xlabel("Total Quantum Evaluations", fontsize=13)
-    ax.set_ylabel("Energy (Ha)", fontsize=13)
+    ax.set_title(
+        f"VQE Convergence - {hardware_label}",
+        fontsize=16,
+        pad=TITLE_PAD,
+    )
+    ax.set_xlabel("Total Quantum Evaluations", fontsize=13, labelpad=LABEL_PAD)
+    ax.set_ylabel("Energy (Ha)", fontsize=13, labelpad=LABEL_PAD)
 
-    ax.legend(fontsize=10)
+    legend_handles, legend_labels = ax.get_legend_handles_labels()
+    legend_handles.append(
+        Line2D(
+            [0],
+            [0],
+            marker="*",
+            linestyle="None",
+            markerfacecolor="white",
+            markeredgecolor="black",
+            markeredgewidth=1.0,
+            markersize=12,
+            label="ZNE Value",
+        )
+    )
+    legend_labels.append("ZNE Value")
+
+    ax.legend(legend_handles, legend_labels, fontsize=10)
     ax.grid(alpha=0.3)
 
     plt.tight_layout()
@@ -111,8 +133,8 @@ def plot_residual_error(ion_data, sc_data, fci_energy, optimizer="COBYLA"):
     bar_colors = [mcolors.to_hex(cmap(x)) for x in np.linspace(0.2, 0.8, len(labels))]
     ax.bar(labels, errors, linewidth=1.3, color=bar_colors)
 
-    ax.set_ylabel(r"$|E_{VQE}-E_{FCI}|$ (Ha)", fontsize=13)
-    ax.set_title("Residual Error Comparison", fontsize=15)
+    ax.set_ylabel(r"$|E_{VQE}-E_{FCI}|$ (Ha)", fontsize=13, labelpad=LABEL_PAD)
+    ax.set_title("Residual Error Comparison", fontsize=15, pad=TITLE_PAD)
 
     ax.grid(axis="y", alpha=0.3)
 
@@ -132,13 +154,13 @@ def plot_energy_expectations(ion_data, sc_data, fci_energy, optimizer="COBYLA"):
     ax.axhline(
         fci_energy,
         color=mcolors.to_hex(cmap(1.0)),
-        linestyle=":",
+        linestyle="-",
         lw=2,
         label="Exact FCI",
     )
 
-    ax.set_ylabel("Energy (Ha)", fontsize=13)
-    ax.set_title("Energy Expectations vs Exact", fontsize=15)
+    ax.set_ylabel("Energy (Ha)", fontsize=13, labelpad=LABEL_PAD)
+    ax.set_title("Energy Expectations vs Exact", fontsize=15, pad=TITLE_PAD)
 
     ax.invert_yaxis()
 
@@ -158,11 +180,16 @@ def plot_depth_comparison(depths):
     fig, ax = plt.subplots(figsize=(9, 6))
     bars = ax.bar(labels, values, color=bar_colors, edgecolor="black", linewidth=1.5)
 
-    ax.set_ylabel("Transpiled Instruction Depth ($N_{gates}$)", fontsize=12)
+    ax.set_ylabel(
+        "Transpiled Instruction Depth ($N_{gates}$)",
+        fontsize=12,
+        labelpad=LABEL_PAD,
+    )
     ax.set_title(
         "Complexity Penalty: Topological Mapping Overhead",
         fontsize=14,
         fontweight="bold",
+        pad=TITLE_PAD,
     )
 
     for bar in bars:
@@ -175,6 +202,6 @@ def plot_depth_comparison(depths):
             fontsize=12,
         )
 
-    ax.grid(axis="y", alpha=0.2, linestyle="--")
+    ax.grid(axis="y", alpha=0.2, linestyle="-")
     plt.tight_layout()
     plt.show()
