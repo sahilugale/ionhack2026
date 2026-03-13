@@ -1,14 +1,24 @@
 import matplotlib.pyplot as plt
+import numpy as np
+import matplotlib.colors as mcolors
 
-plt.style.use(["science", "notebook"])
+try:
+    import scienceplots
+
+    plt.style.use(["science", "notebook"])
+except Exception:
+    plt.style.use("default")
 
 optimizers = ["COBYLA", "SLSQP", "NFT"]
 
-colors = {
-    "COBYLA": "#e74c3c",
-    "SLSQP": "#9b59b6",
-    "NFT": "#3498db",
-}
+start_color = "#2596be"
+end_color = "#d80780"
+cmap = mcolors.LinearSegmentedColormap.from_list(
+    "optimizer_palette", [start_color, end_color]
+)
+
+palette = [mcolors.to_hex(cmap(x)) for x in np.linspace(0, 1, len(optimizers))]
+colors = dict(zip(optimizers, palette))
 
 hw_styles = {
     "Ion Trap": {"ls": "--", "marker": "s"},
@@ -73,7 +83,7 @@ def plot_vqe_convergence(history_data, ideal_hist, fci_energy, hardware_label):
 
     ax.axhline(
         fci_energy,
-        color="red",
+        color=mcolors.to_hex(cmap(1.0)),
         linestyle=":",
         lw=2,
         label="Exact FCI",
@@ -98,7 +108,8 @@ def plot_residual_error(ion_data, sc_data, fci_energy, optimizer="COBYLA"):
 
     fig, ax = plt.subplots(figsize=(9, 6))
 
-    ax.bar(labels, errors, linewidth=1.3)
+    bar_colors = [mcolors.to_hex(cmap(x)) for x in np.linspace(0.2, 0.8, len(labels))]
+    ax.bar(labels, errors, linewidth=1.3, color=bar_colors)
 
     ax.set_ylabel(r"$|E_{VQE}-E_{FCI}|$ (Ha)", fontsize=13)
     ax.set_title("Residual Error Comparison", fontsize=15)
@@ -115,11 +126,12 @@ def plot_energy_expectations(ion_data, sc_data, fci_energy, optimizer="COBYLA"):
 
     fig, ax = plt.subplots(figsize=(9, 6))
 
-    ax.bar(labels, energies)
+    bar_colors = [mcolors.to_hex(cmap(x)) for x in np.linspace(0.2, 0.8, len(labels))]
+    ax.bar(labels, energies, color=bar_colors)
 
     ax.axhline(
         fci_energy,
-        color="red",
+        color=mcolors.to_hex(cmap(1.0)),
         linestyle=":",
         lw=2,
         label="Exact FCI",
@@ -133,5 +145,36 @@ def plot_energy_expectations(ion_data, sc_data, fci_energy, optimizer="COBYLA"):
     ax.legend()
     ax.grid(axis="y", alpha=0.3)
 
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_depth_comparison(depths):
+
+    labels = ["Ion Trap\n(Unrestricted)", "Superconducting\n(Topological Constraint)"]
+    values = [depths["Ion"], depths["SC"]]
+    bar_colors = [mcolors.to_hex(cmap(0.25)), mcolors.to_hex(cmap(0.75))]
+
+    fig, ax = plt.subplots(figsize=(9, 6))
+    bars = ax.bar(labels, values, color=bar_colors, edgecolor="black", linewidth=1.5)
+
+    ax.set_ylabel("Transpiled Instruction Depth ($N_{gates}$)", fontsize=12)
+    ax.set_title(
+        "Complexity Penalty: Topological Mapping Overhead",
+        fontsize=14,
+        fontweight="bold",
+    )
+
+    for bar in bars:
+        ax.text(
+            bar.get_x() + bar.get_width() / 2.0,
+            bar.get_height() + 2,
+            f"{int(bar.get_height())}",
+            ha="center",
+            fontweight="bold",
+            fontsize=12,
+        )
+
+    ax.grid(axis="y", alpha=0.2, linestyle="--")
     plt.tight_layout()
     plt.show()

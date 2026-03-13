@@ -1,4 +1,4 @@
-from new_simultion_utils import export_results, run_active_space_experiment
+from simultion_utils import export_results, run_active_space_experiment
 
 
 if __name__ == "__main__":
