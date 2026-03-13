@@ -151,9 +151,9 @@ def build_ansatz(
     elif ansatz_type == "UCC":
 
         ansatz = UCC(
-            problem.num_spatial_orbitals,
-            problem.num_particles,
-            mapper,
+            num_spatial_orbitals=problem.num_spatial_orbitals,
+            num_particles=problem.num_particles,
+            qubit_mapper=mapper,
             excitations=ucc_excitations,
             initial_state=initial_state,
         )

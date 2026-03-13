@@ -82,9 +82,11 @@ To run the environment:
 
 
 ## 📜 Solution Summary
-The objective of this project is to investigate whether Variational Quantum Eigensolver (VQE) implementations based on ion-trap–native ansätze can provide practical advantages when executed on trapped-ion architectures under realistic noise conditions. In particular, we compare several ansatz constructions that have been proposed in the literature and evaluate their performance using different classical optimization strategies.
+The goal of this project is to investigate whether Variational Quantum Eigensolver (VQE) implementations based on ion-trap–native ansätze can provide practical advantages when executed on trapped-ion architectures under realistic noise conditions. In particular, we compare several ansatz constructions that have been proposed in the literature and evaluate their performance using different classical optimization strategies.
 
-The study focuses on a comparative analysis between trapped-ion implementations and superconducting-qubit approaches. To this end, we executed simulations both with ion-trap–inspired circuit structures and with circuit models adapted to superconducting hardware constraints. This comparison allows us to evaluate how architectural features such as qubit connectivity and entangling-gate structure influence the performance of VQE within a fixed circuit budget.
+The results presented consist of a comparative analysis between trapped-ion implementations and superconducting-qubit approaches. To do this, we executed simulations both with ion-trap–inspired circuit structures and with circuit models adapted to superconducting hardware constraints. 
+
+This comparison allows us to evaluate how the hardware properties, such as qubit connectivity and entangling-gate structure influence the performance of VQE within a fixed circuit budget.
 
 All implementations were developed using the **Qiskit** ecosystem and related libraries. Some of the numerical simulations were executed on the **JUNIQ** computing infrastructure by creating a dedicated virtual environment and installing the project dependencies.
 
@@ -93,17 +95,22 @@ All implementations were developed using the **Qiskit** ecosystem and related li
 The central question explored in this work is whether a **hardware-native ansatz designed for trapped-ion devices**, combined with simple error-mitigation techniques, can improve the accuracy of VQE calculations when the circuit depth and number of gates are constrained. 
 
 ### Methodology
-The investigation begins with the implementation of a basic VQE workflow applied to an $H_2$ molecule that can be simulated on 4 qubits. Starting from this baseline model, we explored several ansatz families, including hardware-efficient constructions and chemically motivated circuits such as UCC and UCCSD. Each ansatz was tested using different classical optimizers in order to evaluate convergence behavior and sensitivity to noise.
+We started from the implementation of a basic VQE applied to an $H_2$ molecule that can be simulated on 4 qubits. 
 
-The simulations incorporate realistic noise models that approximate the characteristics of trapped-ion and superconducting devices. We also evaluated the effect of simple error-mitigation strategies on the final energy estimates. Performance was assessed using metrics such as convergence stability, final ground-state energy accuracy, and circuit complexity (e.g., number of entangling gates).
+Starting from this baseline model, we explored several ansatz families, including hardware-efficient constructions and chemically motivated circuits such as UCC and UCCSD. Each ansatz was tested using different classical optimizers in order to evaluate convergence behavior and sensitivity to noise.
+
+The simulations incorporate deploarizing noise models. We also evaluated the effect of simple error-mitigation strategies on the final energy estimates. Performance was assessed using metrics such as convergence stability, final ground-state energy accuracy, and circuit complexity.
 
 ### Results
-Within this framework, we implemented and tested multiple ansatz constructions and optimization strategies. The experiments demonstrate that this strategy can stabilize the optimization process and improve the quality of the estimated ground-state energies compared with naïve optimization methods.
+We implemented and tested multiple ansatz constructions and optimization strategies. 
+The main conclusion is that the zero-noise-exrtapolation method, used for error mitigation, helps both hardware models, but the trapped-ion simulations usually get closer to the exact energy than the superconducting simulations. 
 
 ### Conclusions and Limitations
-Although the results indicate promising behavior for ion-trap–native circuits in simulation, the present study has several limitations. First, the circuits were not executed on real trapped-ion hardware; therefore, the conclusions rely on simulated noise models rather than experimental data. Improving the accuracy of the noise model would provide a more reliable evaluation of hardware performance.
+Although the results indicate promising behavior for ion-trap–native circuits in simulation, the results presented here have some limitations. First, the circuits were not executed on real trapped-ion hardware; therefore, the conclusions rely on simulated noise models rather than experimental data. Improving the accuracy of the noise model would provide a more reliable evaluation of hardware performance.
 
-In addition, the study focuses only on the hydrogen molecule. Future work could extend the analysis to larger or more chemically relevant molecules in order to better evaluate the scalability of the approach. Finally, further improvements on the emulations could be achieved by adapting the simulations more closely to currently available hardware accelerators and execution backends.
+In addition, the study focuses only on simple molecules, sucha as hydrogen and Li-H molecule. Future work could extend the analysis to larger or more chemically relevant molecules in order to better evaluate the scalability of the approach.
+
+Finally, further improvements on the simulation side could be achieved by adapting the simulations more closely to currently available hardware accelerators and execution backends.
 
 ## 🏆 Evaluation Criteria Reference
 - **Submission:** Technical Validity, Implementation Quality, Insight & Interpretation, Creativity, Reproducibility, Ambition.
